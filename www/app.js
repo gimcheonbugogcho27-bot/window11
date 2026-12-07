@@ -67,8 +67,38 @@
     trash: { name: '휴지통', icon: '🗑️', w: 560, h: 400, open: openTrash },
     info: { name: '이 화면 정보', icon: 'ℹ️', w: 460, h: 300, open: openInfo },
   };
+  // 사용자가 바꾸기 전의 기본 이름·아이콘
+  const BASE = Object.fromEntries(Object.entries(APPS).map(([id, a]) => [id, { name: a.name, icon: a.icon }]));
 
-  let SET = { dark: false, accent: ACCENTS[0], wall: 'blue', ...store.get('set', {}) };
+  // 앱 이름·아이콘을 사용자 설정으로 덮어쓰기
+  function applyMeta() {
+    const meta = store.get('appmeta', {});
+    for (const id of Object.keys(BASE)) {
+      APPS[id].name = meta[id]?.name || BASE[id].name;
+      APPS[id].icon = meta[id]?.icon || BASE[id].icon;
+    }
+    for (const w of wins.values()) {
+      $('.wt', w.el).textContent = APPS[w.appId].name;
+      $('.wi', w.el).textContent = APPS[w.appId].icon;
+    }
+    renderDesktopIcons();
+    renderTaskbar();
+  }
+
+  // Alt+Tab: 다음 창으로 전환
+  function cycleWin() {
+    const list = [...wins.values()];
+    if (list.length < 2) return;
+    const idx = list.findIndex(w => w.id === activeId);
+    const next = list[(idx + 1) % list.length];
+    if (next.min) setMin(next, false); else focus(next);
+  }
+
+  const SCALES = [0.8, 1, 1.25];
+  const ICON_CHOICES = ['📘', '🧭', '🎵', '🧩', '🌟', '🐧', '🖊️', '🎯', '📷', '🗺️', '🏠', '🧪'];
+  const VERSION = '1.1.0';
+
+  let SET = { dark: false, accent: ACCENTS[0], wall: 'blue', scale: 1, ...store.get('set', {}) };
   let recent = store.get('recent', []);
   const wins = new Map();
   let seq = 0, zTop = 100, activeId = null;
@@ -84,6 +114,7 @@
   function applySet() {
     document.body.classList.toggle('dark', !!SET.dark);
     document.documentElement.style.setProperty('--accent', SET.accent);
+    document.body.style.zoom = SET.scale; // 화면 배율
     for (const el of [desk, $('#lock')]) {
       Object.keys(WALLS).forEach(k => el.classList.remove('wp-' + k));
       el.classList.add('wp-' + SET.wall);
@@ -145,6 +176,27 @@
       else closeWin(w);
     });
     bar.addEventListener('dblclick', e => { if (!e.target.closest('button')) toggleMax(w); });
+
+    // 오른쪽 아래 모서리를 끌어 창 크기 바꾸기
+    const grip = document.createElement('div');
+    grip.className = 'grip';
+    w.el.appendChild(grip);
+    grip.addEventListener('pointerdown', e => {
+      if (w.max || isSmall()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      focus(w);
+      const sx = e.clientX, sy = e.clientY, sw = w.rect.width, sh = w.rect.height;
+      const lr = layer.getBoundingClientRect();
+      const move = ev => {
+        w.rect.width = clamp(sw + ev.clientX - sx, 280, lr.width - w.rect.left);
+        w.rect.height = clamp(sh + ev.clientY - sy, 200, lr.height - w.rect.top);
+        placeRect(w);
+      };
+      const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', up);
+    });
     bar.addEventListener('pointerdown', e => {
       if (e.target.closest('button') || w.max || isSmall()) return;
       e.preventDefault();
@@ -308,10 +360,18 @@
     if (!e.target.closest('#pmenu,#power')) $('#pmenu').classList.add('hidden');
   });
   addEventListener('keydown', e => {
-    if (e.key !== 'Escape') return;
-    ctx.classList.add('hidden');
-    startEl.classList.add('hidden');
-    $('#pmenu').classList.add('hidden');
+    if (e.key === 'Escape') {
+      ctx.classList.add('hidden');
+      startEl.classList.add('hidden');
+      $('#pmenu').classList.add('hidden');
+    } else if (e.altKey && e.key === 'F4') {
+      e.preventDefault();
+      const w = wins.get(activeId);
+      if (w) closeWin(w);
+    } else if (e.altKey && e.key === 'Tab') {
+      e.preventDefault();
+      cycleWin();
+    }
   });
 
   function bootScreen(ms) {
@@ -508,7 +568,7 @@
     body.innerHTML = `<div class="fx">
       <nav class="fx-nav">${Object.keys(DEFAULT_FS).map(f => `<button class="nav" data-f="${esc(f)}">📁 ${esc(f)}</button>`).join('')}</nav>
       <div class="fx-main">
-        <div class="tools"><b id="fx-path"></b><span style="flex:1"></span><button class="btn" data-x="del">휴지통으로 보내기</button></div>
+        <div class="tools"><b id="fx-path"></b><span style="flex:1"></span><button class="btn" data-x="newtxt">새 텍스트 파일</button><button class="btn" data-x="newdir">새 폴더</button><button class="btn" data-x="del">휴지통으로 보내기</button></div>
         <div class="fx-list" id="fx-list"></div>
         <div class="fx-prev" id="fx-prev">파일을 누르면 내용이 보여요.</div>
       </div></div>`;
@@ -535,7 +595,21 @@
         else preview('📁 폴더예요.');
         return render();
       }
-      if (e.target.closest('[data-x=del]') && sel >= 0) {
+      const xb = e.target.closest('[data-x]');
+      if (xb && (xb.dataset.x === 'newtxt' || xb.dataset.x === 'newdir')) {
+        const fs = getFS();
+        const list = (fs[cur] ||= []);
+        const isTxt = xb.dataset.x === 'newtxt';
+        const base = isTxt ? '새 텍스트 파일' : '새 폴더';
+        let n = 1;
+        while (list.some(f => f.n === (isTxt ? `${base} ${n}.txt` : `${base} ${n}`))) n++;
+        list.push(isTxt ? { n: `${base} ${n}.txt`, t: 'txt', b: '' } : { n: `${base} ${n}`, t: 'folder' });
+        store.set('fs', fs);
+        sel = list.length - 1;
+        preview(isTxt ? '새 텍스트 파일을 만들었어요. 내용은 아직 비어 있어요.' : '새 폴더를 만들었어요.');
+        return render();
+      }
+      if (xb && xb.dataset.x === 'del' && sel >= 0) {
         const fs = getFS();
         const [item] = fs[cur].splice(sel, 1);
         item.from = cur;
@@ -552,23 +626,75 @@
 
   /* ---------- 앱: 설정 ---------- */
   function openSettings(body) {
+    let editId = Object.keys(BASE)[0];
+    let editIcon = null;
     const draw = () => {
-      body.innerHTML = `<div class="app set" style="gap:8px">
+      const meta = store.get('appmeta', {});
+      const cur = meta[editId] || {};
+      body.innerHTML = `<div class="app set" style="gap:8px;overflow:auto">
         <div class="set-row"><div><b>다크 모드</b><div class="muted">어두운 창 색으로 바꿔요</div></div>
           <button class="toggle ${SET.dark ? 'on' : ''}" data-s="dark" title="다크 모드"><i></i></button></div>
+        <div class="set-row"><div><b>화면 배율</b><div class="muted">글자와 아이콘 크기</div></div>
+          <div class="swatches">${SCALES.map(s => `<button class="btn ${s === SET.scale ? 'primary' : ''}" data-scale="${s}">${Math.round(s * 100)}%</button>`).join('')}</div></div>
         <div class="set-row"><div><b>강조 색</b></div>
           <div class="swatches">${ACCENTS.map(c => `<button class="sw ${c === SET.accent ? 'on' : ''}" data-acc="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div></div>
         <div class="set-row"><div><b>바탕 화면</b></div>
           <div class="swatches">${Object.keys(WALLS).map(k => `<button class="sw wide wp-${k} ${k === SET.wall ? 'on' : ''}" data-wall="${k}" title="${WALLS[k]}"></button>`).join('')}</div></div>
-        <p class="muted">설정은 이 기기에 저장돼요.</p></div>`;
+        <div class="set-row" style="flex-direction:column;align-items:stretch">
+          <div><b>앱 이름과 아이콘 바꾸기</b><div class="muted">바탕 화면·시작 메뉴·작업 표시줄에 바로 반영돼요</div></div>
+          <div class="tools">
+            <select id="ap-sel" class="search" style="width:auto">${Object.keys(BASE).map(id => `<option value="${id}" ${id === editId ? 'selected' : ''}>${esc(BASE[id].name)}</option>`).join('')}</select>
+            <input id="ap-name" class="search" style="flex:1;min-width:120px" maxlength="12" placeholder="${esc(BASE[editId].name)}" value="${esc(cur.name || '')}">
+          </div>
+          <div class="swatches" id="ap-icons">${ICON_CHOICES.map(i => `<button class="sw-ic ${i === (editIcon || cur.icon) ? 'on' : ''}" data-ic="${i}">${i}</button>`).join('')}</div>
+          <div class="tools">
+            <button class="btn primary" data-ap="save">적용</button>
+            <button class="btn" data-ap="reset">기본값으로</button>
+            <span class="status" id="ap-st"></span>
+          </div>
+        </div>
+        <div class="set-row"><div><b>시스템 정보</b><div class="muted">화면 ${innerWidth}×${innerHeight} · 열린 창 ${wins.size}개 · 연습용 버전 ${VERSION}</div></div></div>
+        <p class="muted">설정은 이 기기에 저장돼요.</p>
+      </div>`;
     };
     draw();
+    body.addEventListener('change', e => {
+      if (e.target.id === 'ap-sel') {
+        editId = e.target.value;
+        editIcon = null;
+        draw();
+      }
+    });
     body.addEventListener('click', e => {
-      const t = e.target.closest('[data-s],[data-acc],[data-wall]');
+      const t = e.target.closest('[data-s],[data-acc],[data-wall],[data-scale],[data-ic],[data-ap]');
       if (!t) return;
       if (t.dataset.s) SET.dark = !SET.dark;
-      if (t.dataset.acc) SET.accent = t.dataset.acc;
-      if (t.dataset.wall) SET.wall = t.dataset.wall;
+      else if (t.dataset.acc) SET.accent = t.dataset.acc;
+      else if (t.dataset.wall) SET.wall = t.dataset.wall;
+      else if (t.dataset.scale) SET.scale = Number(t.dataset.scale);
+      else if (t.dataset.ic) {
+        editIcon = t.dataset.ic;
+        $$('[data-ic]', body).forEach(b => b.classList.toggle('on', b === t));
+        return;
+      } else if (t.dataset.ap) {
+        const meta = store.get('appmeta', {});
+        if (t.dataset.ap === 'save') {
+          const name = $('#ap-name', body).value.trim();
+          const icon = editIcon || (meta[editId] || {}).icon;
+          meta[editId] = {};
+          if (name) meta[editId].name = name;
+          if (icon) meta[editId].icon = icon;
+          store.set('appmeta', meta);
+          applyMeta();
+          $('#ap-st', body).textContent = '적용했어요';
+          return;
+        }
+        delete meta[editId];
+        store.set('appmeta', meta);
+        editIcon = null;
+        applyMeta();
+        return draw();
+      }
       store.set('set', SET);
       applySet();
       draw();
@@ -617,6 +743,7 @@
     body.innerHTML = `<div class="app info">
       <h2>Windows 11 (연습용 모의 화면)</h2>
       <p>이 화면은 컴퓨터 사용법을 익히기 위해 만든 <b>흉내 낸 화면</b>이에요. 실제 운영체제가 아니고, 실제 컴퓨터의 파일에 접근하지 않아요.</p>
+      <p class="muted">버전 ${VERSION} · 창 크기 조절(오른쪽 아래 모서리), 화면 배율, 앱 이름·아이콘 바꾸기, Alt+Tab·Alt+F4 지원</p>
       <p class="muted">메모장·계산기·그림판·파일 탐색기·설정은 이 기기 안에서만 작동하고, 저장한 내용도 이 기기에만 남아요.</p>
     </div>`;
   }
@@ -631,6 +758,7 @@
   addEventListener('resize', layoutMode);
 
   applySet();
+  applyMeta();
   renderDesktopIcons();
   renderTaskbar();
   layoutMode();

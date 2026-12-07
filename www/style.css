@@ -165,3 +165,9 @@ body.small .start{padding:14px}
 body.small .lt{font-size:56px}
 body.small .tb-btn{width:38px}
 body.small .keys{min-height:160px}
+
+/* 창 크기 조절 손잡이 · 아이콘 고르기 (v1.1) */
+.grip{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none;z-index:2;opacity:.55;background:linear-gradient(135deg,transparent 52%,var(--muted) 52%,var(--muted) 60%,transparent 60%,transparent 72%,var(--muted) 72%,var(--muted) 80%,transparent 80%)}
+.win.max .grip,body.small .grip{display:none}
+.sw-ic{width:36px;height:36px;border-radius:8px;font-size:18px;background:var(--hover)}
+.sw-ic.on{outline:2px solid var(--accent)}
