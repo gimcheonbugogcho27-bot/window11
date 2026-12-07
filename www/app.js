@@ -1,0 +1,640 @@
+(() => {
+  'use strict';
+
+  /* ---------- 공통 도구 ---------- */
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const pad = n => String(n).padStart(2, '0');
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('w11.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('w11.' + k, JSON.stringify(v)); } catch (e) { /* 저장 공간이 없으면 무시 */ } },
+  };
+
+  // 한 번 눌러 확인 후 두 번째 누르면 실행 (confirm 창을 쓰지 않으려고)
+  function sure(btn, fn) {
+    if (btn.dataset.armed) {
+      clearTimeout(Number(btn.dataset.armed));
+      btn.removeAttribute('data-armed');
+      btn.textContent = btn.dataset.label;
+      return fn();
+    }
+    btn.dataset.label = btn.textContent;
+    btn.textContent = '한 번 더 누르면 지워요';
+    btn.dataset.armed = String(setTimeout(() => {
+      btn.textContent = btn.dataset.label;
+      btn.removeAttribute('data-armed');
+    }, 3000));
+  }
+
+  const COARSE = matchMedia('(pointer: coarse)').matches;
+  const isSmall = () => innerWidth < 700;
+
+  /* ---------- 데이터 ---------- */
+  const ACCENTS = ['#0067c0', '#8764b8', '#e3008c', '#ca5010', '#107c10', '#008272'];
+  const WALLS = { blue: '파랑', purple: '보라', green: '초록' };
+  const ICON_OF = { txt: '📄', img: '🖼️', folder: '📁', link: '🔗' };
+  const DEFAULT_FS = {
+    '바탕 화면': [
+      { n: '메모장 바로가기', t: 'link', app: 'memo' },
+      { n: '계산기 바로가기', t: 'link', app: 'calc' },
+    ],
+    '문서': [
+      { n: '읽기 연습.txt', t: 'txt', b: '오늘은 맑은 날입니다.\n교실에서 친구들과 즐겁게 공부했습니다.' },
+      { n: '할 일 목록.txt', t: 'txt', b: '1. 준비물 챙기기\n2. 숙제 하기\n3. 책 읽기' },
+    ],
+    '사진': [
+      { n: '풍경.png', t: 'img' },
+      { n: '우리 교실.jpg', t: 'img' },
+    ],
+    '다운로드': [
+      { n: '안내문.txt', t: 'txt', b: '이 화면은 컴퓨터 사용법을 익히기 위한 연습용 모의 화면입니다.\n실제 컴퓨터 파일과 연결되지 않아요.' },
+    ],
+  };
+  const KEYS = ['C', '⌫', '÷', '×', '7', '8', '9', '−', '4', '5', '6', '+', '1', '2', '3', '=', '0', '.'];
+  const PAINT_COLORS = ['#1b1b1b', '#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa', '#ffffff'];
+
+  /* ---------- 앱 목록 ---------- */
+  const APPS = {
+    memo: { name: '메모장', icon: '📝', w: 620, h: 440, open: openMemo },
+    calc: { name: '계산기', icon: '🧮', w: 340, h: 500, open: openCalc },
+    paint: { name: '그림판', icon: '🎨', w: 720, h: 560, open: openPaint },
+    files: { name: '파일 탐색기', icon: '📁', w: 800, h: 520, open: openFiles },
+    settings: { name: '설정', icon: '⚙️', w: 660, h: 480, open: openSettings },
+    clock: { name: '시계', icon: '🕒', w: 420, h: 330, open: openClock },
+    trash: { name: '휴지통', icon: '🗑️', w: 560, h: 400, open: openTrash },
+    info: { name: '이 화면 정보', icon: 'ℹ️', w: 460, h: 300, open: openInfo },
+  };
+
+  let SET = { dark: false, accent: ACCENTS[0], wall: 'blue', ...store.get('set', {}) };
+  let recent = store.get('recent', []);
+  const wins = new Map();
+  let seq = 0, zTop = 100, activeId = null;
+
+  const desk = $('#desktop');
+  const layer = $('#windows');
+  const startEl = $('#start');
+  const ctx = $('#ctx');
+
+  function getFS() { return store.get('fs', null) || JSON.parse(JSON.stringify(DEFAULT_FS)); }
+
+  /* ---------- 설정 적용 ---------- */
+  function applySet() {
+    document.body.classList.toggle('dark', !!SET.dark);
+    document.documentElement.style.setProperty('--accent', SET.accent);
+    for (const el of [desk, $('#lock')]) {
+      Object.keys(WALLS).forEach(k => el.classList.remove('wp-' + k));
+      el.classList.add('wp-' + SET.wall);
+    }
+  }
+
+  /* ---------- 창 관리 ---------- */
+  function rememberRecent(id) {
+    recent = [id, ...recent.filter(x => x !== id)].slice(0, 8);
+    store.set('recent', recent);
+  }
+
+  function placeRect(w) {
+    Object.assign(w.el.style, {
+      left: w.rect.left + 'px', top: w.rect.top + 'px',
+      width: w.rect.width + 'px', height: w.rect.height + 'px',
+    });
+  }
+
+  function openApp(id) {
+    const app = APPS[id];
+    if (!app) return;
+    rememberRecent(id);
+    for (const w of wins.values()) {
+      if (w.appId === id) { if (w.min) setMin(w, false); else focus(w); return; }
+    }
+    const el = document.createElement('section');
+    el.className = 'win';
+    el.innerHTML = `<header class="win-bar"><span class="wi">${app.icon}</span><span class="wt">${esc(app.name)}</span>
+      <div class="ctrls"><button data-c="min" title="최소화">─</button><button data-c="max" title="최대화">☐</button><button data-c="close" class="cls" title="닫기">✕</button></div></header>
+      <div class="win-body"></div>`;
+    layer.appendChild(el);
+    const w = { id: ++seq, appId: id, el, min: false, max: false, rect: null };
+    wins.set(w.id, w);
+    if (isSmall()) {
+      w.max = true;
+      el.classList.add('max');
+    } else {
+      const n = wins.size - 1;
+      const W = clamp(app.w, 300, layer.clientWidth - 40);
+      const H = clamp(app.h, 240, layer.clientHeight - 40);
+      w.rect = { left: 40 + (n * 30) % 240, top: 20 + (n * 30) % 160, width: W, height: H };
+      placeRect(w);
+    }
+    app.open($('.win-body', el), w);
+    bindWin(w);
+    focus(w);
+    return w;
+  }
+
+  function bindWin(w) {
+    const bar = $('.win-bar', w.el);
+    w.el.addEventListener('pointerdown', () => focus(w), true);
+    $('.ctrls', w.el).addEventListener('click', e => {
+      const c = e.target.closest('button');
+      if (!c) return;
+      if (c.dataset.c === 'min') setMin(w, true);
+      else if (c.dataset.c === 'max') toggleMax(w);
+      else closeWin(w);
+    });
+    bar.addEventListener('dblclick', e => { if (!e.target.closest('button')) toggleMax(w); });
+    bar.addEventListener('pointerdown', e => {
+      if (e.target.closest('button') || w.max || isSmall()) return;
+      e.preventDefault();
+      const r = w.el.getBoundingClientRect();
+      const dx = e.clientX - r.left, dy = e.clientY - r.top;
+      const lr = layer.getBoundingClientRect();
+      const move = ev => {
+        w.rect.left = clamp(ev.clientX - dx - lr.left, -r.width + 120, lr.width - 120);
+        w.rect.top = clamp(ev.clientY - dy - lr.top, 0, lr.height - 40);
+        placeRect(w);
+      };
+      const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', up);
+    });
+  }
+
+  function focus(w) {
+    if (w.min) return;
+    activeId = w.id;
+    zTop += 1;
+    w.el.style.zIndex = zTop;
+    for (const x of wins.values()) x.el.classList.toggle('inactive', x !== w);
+    renderTaskbar();
+  }
+
+  function setMin(w, on) {
+    w.min = on;
+    w.el.classList.toggle('hidden', on);
+    if (on && activeId === w.id) activeId = null;
+    if (on) renderTaskbar(); else focus(w);
+  }
+
+  function toggleMax(w) {
+    if (isSmall()) return;
+    w.max = !w.max;
+    w.el.classList.toggle('max', w.max);
+    $('[data-c=max]', w.el).textContent = w.max ? '❐' : '☐';
+  }
+
+  function closeWin(w) {
+    w.el.remove();
+    wins.delete(w.id);
+    if (activeId === w.id) activeId = null;
+    renderTaskbar();
+  }
+
+  function renderTaskbar() {
+    $('#tb-apps').innerHTML = [...wins.values()].map(w => {
+      const a = APPS[w.appId];
+      const cls = ['tb-btn', w.id === activeId ? 'on' : '', w.min ? '' : 'open'].join(' ');
+      return `<button class="${cls}" data-win="${w.id}" title="${esc(a.name)}">${a.icon}</button>`;
+    }).join('');
+  }
+
+  $('#tb-apps').addEventListener('click', e => {
+    const b = e.target.closest('[data-win]');
+    if (!b) return;
+    const w = wins.get(Number(b.dataset.win));
+    if (!w) return;
+    if (w.min) setMin(w, false);
+    else if (w.id === activeId) setMin(w, true);
+    else focus(w);
+  });
+
+  /* ---------- 바탕 화면 ---------- */
+  function renderDesktopIcons() {
+    $('#icons').innerHTML = Object.entries(APPS).map(([id, a]) =>
+      `<button class="icon" data-app="${id}"><span class="ii">${a.icon}</span><span>${esc(a.name)}</span></button>`).join('');
+  }
+
+  $('#icons').addEventListener('click', e => {
+    const b = e.target.closest('.icon');
+    if (!b) return;
+    $$('.icon.sel').forEach(x => x.classList.remove('sel'));
+    b.classList.add('sel');
+    if (COARSE) openApp(b.dataset.app);
+  });
+  $('#icons').addEventListener('dblclick', e => {
+    const b = e.target.closest('.icon');
+    if (b && !COARSE) openApp(b.dataset.app);
+  });
+  desk.addEventListener('pointerdown', e => {
+    if (!e.target.closest('.icon')) $$('.icon.sel').forEach(x => x.classList.remove('sel'));
+  });
+
+  const CTX = {
+    memo: () => openApp('memo'),
+    refresh: () => renderDesktopIcons(),
+    settings: () => openApp('settings'),
+    trash: () => openApp('trash'),
+  };
+  const CTX_ITEMS = [['memo', '새 메모장'], ['refresh', '바탕 화면 새로 고침'], null, ['settings', '개인 설정'], ['trash', '휴지통 열기']];
+
+  function showCtx(x, y) {
+    ctx.innerHTML = CTX_ITEMS.map(it => it ? `<button data-cx="${it[0]}">${it[1]}</button>` : '<hr>').join('');
+    ctx.classList.remove('hidden');
+    const r = ctx.getBoundingClientRect();
+    ctx.style.left = clamp(x, 4, innerWidth - r.width - 4) + 'px';
+    ctx.style.top = clamp(y, 4, innerHeight - r.height - 60) + 'px';
+  }
+
+  desk.addEventListener('contextmenu', e => {
+    if (e.target.closest('.win')) return;
+    e.preventDefault();
+    showCtx(e.clientX, e.clientY);
+  });
+  ctx.addEventListener('click', e => {
+    const b = e.target.closest('[data-cx]');
+    if (!b) return;
+    ctx.classList.add('hidden');
+    CTX[b.dataset.cx]?.();
+  });
+
+  /* ---------- 시작 메뉴 · 전원 ---------- */
+  function renderStart(q) {
+    const s = q.trim().toLowerCase();
+    const list = Object.entries(APPS).filter(([, a]) => !s || a.name.toLowerCase().includes(s));
+    $('#start-pinned').innerHTML = list.map(([id, a]) =>
+      `<button class="sg" data-app="${id}"><span class="sgi">${a.icon}</span><span>${esc(a.name)}</span></button>`).join('')
+      || '<p class="muted pad">검색 결과가 없어요</p>';
+    const rec = recent.filter(id => APPS[id]).slice(0, 5);
+    $('#start-recent').innerHTML = s ? '' : (rec.length
+      ? rec.map(id => `<button class="sl" data-app="${id}"><span>${APPS[id].icon}</span><span>${esc(APPS[id].name)}</span></button>`).join('')
+      : '<p class="muted pad">아직 연 앱이 없어요</p>');
+  }
+
+  function toggleStart(force) {
+    const open = force ?? startEl.classList.contains('hidden');
+    startEl.classList.toggle('hidden', !open);
+    $('#pmenu').classList.add('hidden');
+    if (open) {
+      $('#start-q').value = '';
+      renderStart('');
+      if (!COARSE) setTimeout(() => $('#start-q').focus(), 60);
+    }
+  }
+
+  $('#btn-start').addEventListener('click', () => toggleStart());
+  $('#clock').addEventListener('click', () => openApp('clock'));
+  $('#start-q').addEventListener('input', e => renderStart(e.target.value));
+  $('#start-q').addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    const first = $('#start-pinned [data-app]');
+    if (first) { openApp(first.dataset.app); toggleStart(false); }
+  });
+  startEl.addEventListener('click', e => {
+    const b = e.target.closest('[data-app]');
+    if (b) { openApp(b.dataset.app); toggleStart(false); return; }
+    const p = e.target.closest('[data-pw]');
+    if (p) {
+      toggleStart(false);
+      if (p.dataset.pw === 'lock') lockScreen(); else restart();
+    }
+  });
+  $('#power').addEventListener('click', () => $('#pmenu').classList.toggle('hidden'));
+
+  document.addEventListener('pointerdown', e => {
+    if (!e.target.closest('#ctx')) ctx.classList.add('hidden');
+    if (!e.target.closest('#start,#btn-start')) startEl.classList.add('hidden');
+    if (!e.target.closest('#pmenu,#power')) $('#pmenu').classList.add('hidden');
+  });
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    ctx.classList.add('hidden');
+    startEl.classList.add('hidden');
+    $('#pmenu').classList.add('hidden');
+  });
+
+  function bootScreen(ms) {
+    const b = $('#boot');
+    b.classList.remove('hidden');
+    setTimeout(() => b.classList.add('hidden'), ms);
+  }
+  function restart() {
+    for (const w of [...wins.values()]) closeWin(w);
+    bootScreen(2200);
+  }
+  function lockScreen() {
+    $('#lock').classList.remove('hidden');
+    tick();
+  }
+  $('#lock').addEventListener('pointerdown', () => $('#lock').classList.add('hidden'));
+
+  /* ---------- 시계 ---------- */
+  const DATE_OPTS = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' };
+  function tick() {
+    const d = new Date(), h = d.getHours();
+    const ap = h < 12 ? '오전' : '오후', h12 = h % 12 || 12;
+    const hm = `${ap} ${h12}:${pad(d.getMinutes())}`;
+    $('#clock').innerHTML = `<b>${hm}</b><span>${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}</span>`;
+    $('#lock-time').textContent = hm;
+    $('#lock-date').textContent = d.toLocaleDateString('ko-KR', DATE_OPTS);
+    $$('[data-live=clock]').forEach(el => {
+      el.querySelector('.big').textContent = `${pad(h)}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      el.querySelector('.dt').textContent = d.toLocaleDateString('ko-KR', DATE_OPTS);
+    });
+  }
+
+  /* ---------- 앱: 메모장 ---------- */
+  function openMemo(body) {
+    body.innerHTML = `<div class="app">
+      <div class="tools"><button class="btn" data-m="new">새로 만들기</button><button class="btn primary" data-m="save">저장</button><span class="status" id="m-st">입력하면 자동으로 저장돼요</span></div>
+      <textarea class="memo" id="m-txt" spellcheck="false" placeholder="여기에 입력하세요"></textarea>
+      <div class="sbar" id="m-cnt"></div></div>`;
+    const ta = $('#m-txt', body), st = $('#m-st', body), cnt = $('#m-cnt', body);
+    ta.value = store.get('memo', '');
+    let timer = 0;
+    const count = () => { cnt.textContent = `글자 수 ${ta.value.length}`; };
+    const save = msg => { store.set('memo', ta.value); st.textContent = msg; };
+    ta.addEventListener('input', () => {
+      count();
+      clearTimeout(timer);
+      timer = setTimeout(() => save('자동 저장됨'), 600);
+    });
+    count();
+    body.addEventListener('click', e => {
+      const b = e.target.closest('[data-m]');
+      if (!b) return;
+      if (b.dataset.m === 'save') save('저장했어요');
+      if (b.dataset.m === 'new') sure(b, () => { ta.value = ''; count(); save('새 메모'); });
+    });
+  }
+
+  /* ---------- 앱: 계산기 ---------- */
+  function calcExpr(s) {
+    const toks = (s.match(/\d+\.?\d*|\.\d+|[−+×÷\-]/g) || []).map(x => ({ '−': '-', '×': '*', '÷': '/' }[x] || x));
+    if (toks[0] === '-') toks.unshift('0');
+    while (toks.length && /^[+\-*/]$/.test(toks[toks.length - 1])) toks.pop();
+    if (!toks.length) return null;
+    const P = { '+': 1, '-': 1, '*': 2, '/': 2 }, out = [], ops = [];
+    for (const t of toks) {
+      if (P[t]) {
+        while (ops.length && P[ops[ops.length - 1]] >= P[t]) out.push(ops.pop());
+        ops.push(t);
+      } else out.push(parseFloat(t));
+    }
+    while (ops.length) out.push(ops.pop());
+    const st = [];
+    for (const t of out) {
+      if (typeof t === 'number') { st.push(t); continue; }
+      if (st.length < 2) return null;
+      const b = st.pop(), a = st.pop();
+      st.push(t === '+' ? a + b : t === '-' ? a - b : t === '*' ? a * b : a / b);
+    }
+    return st.length === 1 && isFinite(st[0]) ? st[0] : null;
+  }
+  const fmt = v => Number.isInteger(v) ? v.toLocaleString('ko-KR') : String(Number(v.toFixed(8)));
+
+  function openCalc(body) {
+    body.innerHTML = `<div class="app calc">
+      <div class="calc-exp" id="c-exp"></div>
+      <div class="calc-res" id="c-res">0</div>
+      <div class="keys">${KEYS.map(k => `<button class="key${'+−×÷='.includes(k) ? ' op' : ''}${k === '=' ? ' eq' : ''}${k === '0' ? ' wide' : ''}" data-k="${k}">${k}</button>`).join('')}</div>
+    </div>`;
+    let expr = '', show = '0', hist = '', fresh = false;
+    const draw = () => {
+      $('#c-exp', body).textContent = fresh ? hist : expr;
+      $('#c-res', body).textContent = show;
+    };
+    function press(k) {
+      if (k === 'C') { expr = ''; show = '0'; hist = ''; fresh = false; }
+      else if (k === '⌫') { expr = fresh ? '' : expr.slice(0, -1); fresh = false; }
+      else if (k === '=') {
+        if (!expr) return;
+        const v = calcExpr(expr);
+        hist = expr + ' =';
+        if (v == null) { show = '오류'; expr = ''; }
+        else { show = fmt(v); expr = String(v); }
+        fresh = true;
+        return draw();
+      }
+      else if ('+−×÷'.includes(k)) {
+        if (!expr) { if (k !== '−') return; expr = '0'; }
+        expr = /[+−×÷\-]$/.test(expr) ? expr.slice(0, -1) + k : expr + k;
+        fresh = false;
+      }
+      else if (k === '.') {
+        if (fresh) { expr = ''; fresh = false; }
+        const last = expr.split(/[+−×÷\-]/).pop();
+        if (last.includes('.')) return draw();
+        expr += last === '' ? '0.' : '.';
+      }
+      else { // 숫자
+        if (fresh) { expr = ''; fresh = false; }
+        expr += k;
+      }
+      const v = expr ? calcExpr(expr) : null;
+      show = v == null ? (expr || '0') : fmt(v);
+      draw();
+    }
+    body.addEventListener('click', e => {
+      const b = e.target.closest('[data-k]');
+      if (b) press(b.dataset.k);
+    });
+  }
+
+  /* ---------- 앱: 그림판 ---------- */
+  function openPaint(body) {
+    body.innerHTML = `<div class="app">
+      <div class="paint-tools">${PAINT_COLORS.map((c, i) => `<button class="sw${i === 0 ? ' on' : ''}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')}
+        <label class="status">굵기 <input type="range" id="p-size" min="1" max="40" value="6"></label>
+        <button class="btn" data-p="eraser">지우개</button>
+        <button class="btn" data-p="clear">전체 지우기</button>
+        <button class="btn primary" data-p="save">저장</button><span class="status" id="p-st"></span></div>
+      <canvas id="cv" width="960" height="600"></canvas></div>`;
+    const cv = $('#cv', body), g = cv.getContext('2d');
+    const blank = () => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, cv.width, cv.height); };
+    blank();
+    const saved = store.get('paint', null);
+    if (saved) { const im = new Image(); im.onload = () => g.drawImage(im, 0, 0); im.src = saved; }
+    let color = PAINT_COLORS[0], erase = false, drawing = false, last = null;
+    const size = () => Number($('#p-size', body).value);
+    const pos = e => {
+      const r = cv.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height };
+    };
+    const stroke = (a, b) => {
+      g.strokeStyle = g.fillStyle = erase ? '#ffffff' : color;
+      g.lineWidth = size() * (erase ? 2 : 1);
+      g.lineCap = g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+    };
+    cv.addEventListener('pointerdown', e => {
+      drawing = true;
+      cv.setPointerCapture(e.pointerId);
+      last = pos(e);
+      stroke(last, last);
+    });
+    cv.addEventListener('pointermove', e => {
+      if (!drawing) return;
+      const p = pos(e);
+      stroke(last, p);
+      last = p;
+    });
+    const end = () => { drawing = false; last = null; };
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+
+    body.addEventListener('click', e => {
+      const c = e.target.closest('[data-c]');
+      if (c) {
+        color = c.dataset.c; erase = false;
+        $$('.sw', body).forEach(x => x.classList.toggle('on', x === c));
+        return;
+      }
+      const p = e.target.closest('[data-p]');
+      if (!p) return;
+      if (p.dataset.p === 'eraser') { erase = !erase; p.classList.toggle('primary', erase); }
+      if (p.dataset.p === 'clear') sure(p, () => { blank(); store.set('paint', null); });
+      if (p.dataset.p === 'save') {
+        store.set('paint', cv.toDataURL('image/png'));
+        $('#p-st', body).textContent = '저장했어요 (이 기기에 남아요)';
+      }
+    });
+  }
+
+  /* ---------- 앱: 파일 탐색기 ---------- */
+  function openFiles(body) {
+    let cur = '문서', sel = -1;
+    body.innerHTML = `<div class="fx">
+      <nav class="fx-nav">${Object.keys(DEFAULT_FS).map(f => `<button class="nav" data-f="${esc(f)}">📁 ${esc(f)}</button>`).join('')}</nav>
+      <div class="fx-main">
+        <div class="tools"><b id="fx-path"></b><span style="flex:1"></span><button class="btn" data-x="del">휴지통으로 보내기</button></div>
+        <div class="fx-list" id="fx-list"></div>
+        <div class="fx-prev" id="fx-prev">파일을 누르면 내용이 보여요.</div>
+      </div></div>`;
+    const render = () => {
+      const items = getFS()[cur] || [];
+      $$('.nav', body).forEach(b => b.classList.toggle('on', b.dataset.f === cur));
+      $('#fx-path', body).textContent = '📁 ' + cur;
+      $('#fx-list', body).innerHTML = items.length
+        ? items.map((it, i) => `<div class="fx-item ${i === sel ? 'sel' : ''}" data-i="${i}"><span class="fi">${ICON_OF[it.t] || '📄'}</span><span>${esc(it.n)}</span></div>`).join('')
+        : '<p class="muted pad">비어 있어요</p>';
+    };
+    const preview = text => { $('#fx-prev', body).textContent = text; };
+    render();
+    body.addEventListener('click', e => {
+      const n = e.target.closest('.nav');
+      if (n) { cur = n.dataset.f; sel = -1; preview('파일을 누르면 내용이 보여요.'); return render(); }
+      const it = e.target.closest('.fx-item');
+      if (it) {
+        sel = Number(it.dataset.i);
+        const f = (getFS()[cur] || [])[sel];
+        if (f.t === 'link') openApp(f.app);
+        else if (f.t === 'txt') preview(f.b || '');
+        else if (f.t === 'img') preview('🖼️ 그림 파일이에요. (연습용이라 그림은 보이지 않아요)');
+        else preview('📁 폴더예요.');
+        return render();
+      }
+      if (e.target.closest('[data-x=del]') && sel >= 0) {
+        const fs = getFS();
+        const [item] = fs[cur].splice(sel, 1);
+        item.from = cur;
+        const trash = store.get('trash', []);
+        trash.push(item);
+        store.set('fs', fs);
+        store.set('trash', trash);
+        sel = -1;
+        preview('휴지통으로 보냈어요. 휴지통 앱에서 되돌릴 수 있어요.');
+        render();
+      }
+    });
+  }
+
+  /* ---------- 앱: 설정 ---------- */
+  function openSettings(body) {
+    const draw = () => {
+      body.innerHTML = `<div class="app set" style="gap:8px">
+        <div class="set-row"><div><b>다크 모드</b><div class="muted">어두운 창 색으로 바꿔요</div></div>
+          <button class="toggle ${SET.dark ? 'on' : ''}" data-s="dark" title="다크 모드"><i></i></button></div>
+        <div class="set-row"><div><b>강조 색</b></div>
+          <div class="swatches">${ACCENTS.map(c => `<button class="sw ${c === SET.accent ? 'on' : ''}" data-acc="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div></div>
+        <div class="set-row"><div><b>바탕 화면</b></div>
+          <div class="swatches">${Object.keys(WALLS).map(k => `<button class="sw wide wp-${k} ${k === SET.wall ? 'on' : ''}" data-wall="${k}" title="${WALLS[k]}"></button>`).join('')}</div></div>
+        <p class="muted">설정은 이 기기에 저장돼요.</p></div>`;
+    };
+    draw();
+    body.addEventListener('click', e => {
+      const t = e.target.closest('[data-s],[data-acc],[data-wall]');
+      if (!t) return;
+      if (t.dataset.s) SET.dark = !SET.dark;
+      if (t.dataset.acc) SET.accent = t.dataset.acc;
+      if (t.dataset.wall) SET.wall = t.dataset.wall;
+      store.set('set', SET);
+      applySet();
+      draw();
+    });
+  }
+
+  /* ---------- 앱: 시계 · 휴지통 · 정보 ---------- */
+  function openClock(body) {
+    body.innerHTML = `<div class="app clk" data-live="clock"><div class="big"></div><div class="dt"></div></div>`;
+    tick();
+  }
+
+  function openTrash(body) {
+    const draw = () => {
+      const t = store.get('trash', []);
+      body.innerHTML = `<div class="app">
+        <div class="tools"><span class="muted">${t.length ? t.length + '개 항목' : '휴지통이 비어 있어요'}</span><span style="flex:1"></span>
+          <button class="btn" data-t="empty" ${t.length ? '' : 'disabled'}>모두 비우기</button></div>
+        <div class="fx-list">${t.map((x, i) => `<div class="fx-item"><span class="fi">${ICON_OF[x.t] || '📄'}</span>
+          <span style="flex:1">${esc(x.n)} <span class="muted">· ${esc(x.from)}</span></span>
+          <button class="btn" data-r="${i}">복원</button></div>`).join('')}</div></div>`;
+    };
+    draw();
+    body.addEventListener('click', e => {
+      const r = e.target.closest('[data-r]');
+      if (r) {
+        const t = store.get('trash', []);
+        const [item] = t.splice(Number(r.dataset.r), 1);
+        if (item) {
+          const fs = getFS();
+          const from = item.from || '문서';
+          delete item.from;
+          (fs[from] ||= []).push(item);
+          store.set('fs', fs);
+        }
+        store.set('trash', t);
+        draw();
+        return;
+      }
+      const em = e.target.closest('[data-t=empty]');
+      if (em) sure(em, () => { store.set('trash', []); draw(); });
+    });
+  }
+
+  function openInfo(body) {
+    body.innerHTML = `<div class="app info">
+      <h2>Windows 11 (연습용 모의 화면)</h2>
+      <p>이 화면은 컴퓨터 사용법을 익히기 위해 만든 <b>흉내 낸 화면</b>이에요. 실제 운영체제가 아니고, 실제 컴퓨터의 파일에 접근하지 않아요.</p>
+      <p class="muted">메모장·계산기·그림판·파일 탐색기·설정은 이 기기 안에서만 작동하고, 저장한 내용도 이 기기에만 남아요.</p>
+    </div>`;
+  }
+
+  /* ---------- 시작 ---------- */
+  function layoutMode() {
+    document.body.classList.toggle('small', isSmall());
+    if (isSmall()) for (const w of wins.values()) {
+      if (!w.max) { w.max = true; w.el.classList.add('max'); }
+    }
+  }
+  addEventListener('resize', layoutMode);
+
+  applySet();
+  renderDesktopIcons();
+  renderTaskbar();
+  layoutMode();
+  setInterval(tick, 1000);
+  tick();
+  bootScreen(1800);
+})();

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0067c0">
+<title>Windows 11 (연습용)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="boot" class="boot hidden"><div class="logo"><i></i><i></i><i></i><i></i></div><p>Windows 11 (연습용)</p></div>
+
+<main id="desktop" class="desk wp-blue">
+  <div id="icons" class="icons"></div>
+  <div id="windows" class="layer"></div>
+</main>
+
+<nav id="taskbar" class="taskbar">
+  <div class="tb-center">
+    <button id="btn-start" class="tb-btn start-btn" title="시작">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#4cc2ff" d="M2 4.3l8.5-1.2v8.2H2zM11.5 2.9L22 1.4v9.5h-10.5zM2 12.9h8.5v8.3L2 19.8zM11.5 12.9H22v9.7l-10.5-1.5z"/></svg>
+    </button>
+    <div id="tb-apps" class="tb-apps"></div>
+  </div>
+  <div class="tb-right">
+    <span id="tray" class="tray" title="연습용 표시">🔊 📶 🔋</span>
+    <button id="clock" class="clock" title="시계 열기"></button>
+  </div>
+</nav>
+
+<section id="start" class="start hidden">
+  <input id="start-q" class="search" placeholder="앱 검색" autocomplete="off">
+  <h4>고정됨</h4>
+  <div id="start-pinned" class="start-grid"></div>
+  <h4>최근 항목</h4>
+  <div id="start-recent" class="start-list"></div>
+  <div class="start-foot">
+    <span class="user">👤 연습 사용자</span>
+    <button id="power" class="power" title="전원">⏻</button>
+    <div id="pmenu" class="ctx pmenu hidden">
+      <button data-pw="lock">🔒 잠금</button>
+      <button data-pw="restart">🔄 다시 시작 (열린 창이 모두 닫혀요)</button>
+    </div>
+  </div>
+</section>
+
+<div id="ctx" class="ctx hidden"></div>
+
+<div id="lock" class="lock wp-blue hidden">
+  <div id="lock-time" class="lt"></div>
+  <div id="lock-date" class="ld"></div>
+  <p>화면을 누르면 잠금이 풀려요</p>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
