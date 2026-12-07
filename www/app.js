@@ -48,6 +48,7 @@
     info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.8" r=".7" fill="currentColor"/>', '#0078d4'),
     txt: svg('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 15h6M9 18h4"/>', '#0078d4'),
     img: svg('<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9" r="1.6"/><path d="M4 17l5-4.5 3.5 3 2.5-2 5 4"/>', '#107c10'),
+    browser: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/>', '#0078d4'),
     link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', '#0078d4'),
   };
   const CAP = {
@@ -87,6 +88,7 @@
     clock: { name: '시계', icon: SVG_ICON.clock, w: 420, h: 330, open: openClock },
     trash: { name: '휴지통', icon: SVG_ICON.trash, w: 560, h: 400, open: openTrash },
     info: { name: '이 화면 정보', icon: SVG_ICON.info, w: 460, h: 300, open: openInfo },
+    browser: { name: '인터넷 브라우저', icon: SVG_ICON.browser, w: 900, h: 600, open: openBrowser },
   };
   // 사용자가 바꾸기 전의 기본 이름·아이콘
   const BASE = Object.fromEntries(Object.entries(APPS).map(([id, a]) => [id, { name: a.name, icon: a.icon }]));
@@ -117,7 +119,7 @@
 
   const SCALES = [0.8, 1, 1.25];
   const ICON_CHOICES = ['📘', '🧭', '🎵', '🧩', '🌟', '🐧', '🖊️', '🎯', '📷', '🗺️', '🏠', '🧪'];
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
 
   let SET = { dark: false, accent: ACCENTS[0], wall: 'blue', scale: 1, ...store.get('set', {}) };
   let recent = store.get('recent', []);
@@ -767,6 +769,175 @@
       <p class="muted">버전 ${VERSION} · 창 크기 조절(오른쪽 아래 모서리), 화면 배율, 앱 이름·아이콘 바꾸기, Alt+Tab·Alt+F4 지원</p>
       <p class="muted">메모장·계산기·그림판·파일 탐색기·설정은 이 기기 안에서만 작동하고, 저장한 내용도 이 기기에만 남아요.</p>
     </div>`;
+  }
+
+
+  /* ---------- 앱: 인터넷 브라우저 (연습용 · 실제 인터넷에 연결하지 않음) ---------- */
+  const SITE_TITLE = {
+    'practice.home': '새 탭',
+    'news.practice': '연습 뉴스',
+    'wiki.practice': '연습 백과',
+    'shop.practice': '연습 쇼핑',
+    'map.practice': '연습 지도',
+  };
+  const BR_ICON = {
+    back: '<path d="M10 4L4 10l6 6M4 10h12"/>',
+    fwd: '<path d="M10 4l6 6-6 6M16 10H4"/>',
+    reload: '<path d="M16 6.5A6.5 6.5 0 1 0 16.5 11M16.5 3v3.5H13"/>',
+    home: '<path d="M3.5 9.5L10 4l6.5 5.5V16h-4v-4h-5v4h-4z"/>',
+    star: '<path d="M10 3.2l2.1 4.3 4.7.7-3.4 3.3.8 4.7L10 14l-4.2 2.2.8-4.7-3.4-3.3 4.7-.7z"/>',
+    starOn: '<path d="M10 3.2l2.1 4.3 4.7.7-3.4 3.3.8 4.7L10 14l-4.2 2.2.8-4.7-3.4-3.3 4.7-.7z" fill="#f5c04a" stroke="#f5c04a"/>',
+    plus: '<path d="M10 4v12M4 10h12"/>',
+    close: '<path d="M5 5l10 10M15 5L5 15"/>',
+    lock: '<rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/>',
+  };
+  const brIc = (k, size = 16) => `<svg width="${size}" height="${size}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${BR_ICON[k]}</svg>`;
+
+  const NEWS = [
+    { t: '학교 도서관 이용 안내 (연습 기사)', s: '책을 빌리는 방법과 반납 날짜를 알아봅니다.' },
+    { t: '우리 동네 공원 산책로 공사 (연습 기사)', s: '공사 기간 동안 이용할 수 있는 길을 소개합니다.' },
+    { t: '인터넷 안전하게 쓰는 법 (연습 기사)', s: '비밀번호와 개인 정보를 지키는 기본 습관을 정리했습니다.' },
+  ];
+  const SHOP = ['연습용 공책', '연습용 연필 세트', '연습용 색종이', '연습용 자 (30cm)', '연습용 가위', '연습용 풀'];
+
+  function brPage(key, tab) {
+    const fav = store.get('fav', []);
+    if (key === 'practice.home') {
+      return `<div class="pg pg-home">
+        <div class="pg-logo">인터넷 브라우저</div>
+        <div class="pg-search"><span class="pg-sicon">${brIc('lock', 14)}</span><input id="br-q" placeholder="검색어를 입력하거나 주소를 쓰세요" spellcheck="false"></div>
+        <div class="pg-tiles">${Object.entries(SITE_TITLE).filter(([k]) => k !== 'practice.home').map(([k, t]) =>
+          `<button class="tile" data-go="${k}"><span class="tile-ic">${t.slice(0, 1)}</span><span>${t}</span><small>${k}</small></button>`).join('')}</div>
+        <h4>즐겨찾기</h4>
+        ${fav.length ? `<div class="pg-list">${fav.map(f => `<button class="pg-link" data-go="${esc(f)}">${esc(SITE_TITLE[f] || f)}</button>`).join('')}</div>` : '<p class="muted">별(☆)을 누르면 즐겨찾기에 추가돼요.</p>'}
+      </div>`;
+    }
+    if (key === 'news.practice') {
+      return `<div class="pg"><h2>연습 뉴스</h2>${NEWS.map((n, i) =>
+        `<button class="card" data-go="wiki.practice" data-n="${i}"><b>${esc(n.t)}</b><span class="muted">${esc(n.s)}</span></button>`).join('')}</div>`;
+    }
+    if (key === 'wiki.practice') {
+      return `<article class="pg pg-article"><h2>인터넷 사용 예절</h2>
+        <p>인터넷에서는 얼굴을 보지 않고 글을 주고받기 때문에 말을 더 조심해서 써야 합니다.</p>
+        <p>낯선 사이트에서 개인 정보를 입력하기 전에 주소가 맞는지 확인하고, 비밀번호는 다른 사람과 나누지 않습니다.</p>
+        <p>출처가 불분명한 내용은 한 번 더 확인하고, 다른 사람의 글과 사진을 쓸 때는 허락을 구합니다.</p></article>`;
+    }
+    if (key === 'shop.practice') {
+      return `<div class="pg"><h2>연습 쇼핑</h2><p class="muted">실제 결제는 할 수 없는 연습용 목록이에요.</p>
+        <div class="grid">${SHOP.map(n => `<div class="prod"><div class="prod-img"></div><b>${n}</b><span class="muted">연습용 상품</span></div>`).join('')}</div></div>`;
+    }
+    if (key === 'map.practice') {
+      return `<div class="pg"><h2>연습 지도</h2>
+        <svg class="map" viewBox="0 0 640 360"><rect width="640" height="360" rx="10" fill="#e9f3e6"/>
+          <path d="M0 220 C 160 180, 260 260, 420 210 S 600 150, 640 170" stroke="#9ecbf5" stroke-width="18" fill="none"/>
+          <path d="M120 0 L160 360 M380 0 L340 360 M0 90 L640 110" stroke="#fff" stroke-width="10" fill="none"/>
+          <g transform="translate(260,150)"><circle r="10" fill="#e53935"/><circle r="4" fill="#fff"/></g>
+          <text x="280" y="140" font-size="14" fill="#333">우리 학교 (연습 위치)</text></svg></div>`;
+    }
+    if (key.startsWith('search:')) {
+      const q = key.slice(7);
+      return `<div class="pg"><p class="muted">‘${esc(q)}’ 검색 결과 (연습용)</p>${[1, 2, 3, 4].map(i =>
+        `<button class="card" data-go="wiki.practice"><b>${esc(q)} 알아보기 ${i}</b><span class="muted">연습용으로 만든 가짜 검색 결과예요. 클릭하면 연습 백과가 열려요.</span></button>`).join('')}</div>`;
+    }
+    if (key.startsWith('err:')) {
+      const host = key.slice(4);
+      return `<div class="pg pg-err"><div class="err-ic">${brIc('close', 40)}</div><h2>이 사이트를 열 수 없어요</h2>
+        <p><b>${esc(host)}</b> 에 연결할 수 없어요.</p>
+        <p class="muted">이 연습 화면은 실제 인터넷에 연결되지 않아요. 아래 연습용 주소를 입력해 보세요.</p>
+        <div class="pg-list">${Object.keys(SITE_TITLE).filter(k => k !== 'practice.home').map(k => `<button class="pg-link" data-go="${k}">${k}</button>`).join('')}</div></div>`;
+    }
+    return '';
+  }
+
+  function brNormalize(raw) {
+    const t = raw.trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '').toLowerCase();
+    if (!t) return 'practice.home';
+    if (SITE_TITLE[t]) return t;
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t)) return 'err:' + t;
+    return 'search:' + raw.trim();
+  }
+  const brTitle = k => k.startsWith('search:') ? '검색: ' + k.slice(7) : k.startsWith('err:') ? '연결할 수 없음' : SITE_TITLE[k];
+  const brShow = k => k.startsWith('search:') ? k.slice(7) : k.startsWith('err:') ? k.slice(4) : k;
+
+  function openBrowser(body) {
+    const tabs = [{ url: 'practice.home', hist: ['practice.home'], idx: 0 }];
+    let cur = 0;
+    body.innerHTML = `<div class="br">
+      <div class="br-tabs"><div class="br-tablist" id="br-tabs"></div><button class="br-ic" data-b="newtab" title="새 탭">${brIc('plus')}</button></div>
+      <div class="br-nav">
+        <button class="br-ic" data-b="back" title="뒤로">${brIc('back')}</button>
+        <button class="br-ic" data-b="fwd" title="앞으로">${brIc('fwd')}</button>
+        <button class="br-ic" data-b="reload" title="새로 고침">${brIc('reload')}</button>
+        <button class="br-ic" data-b="home" title="홈">${brIc('home')}</button>
+        <div class="addr"><span class="addr-ic">${brIc('lock', 14)}</span><input id="br-url" spellcheck="false" autocomplete="off" placeholder="주소 또는 검색어"></div>
+        <button class="br-ic" data-b="star" title="즐겨찾기">${brIc('star')}</button>
+      </div>
+      <div class="br-view" id="br-view"></div></div>`;
+
+    const tab = () => tabs[cur];
+    function draw() {
+      const t = tab();
+      const fav = store.get('fav', []);
+      $('#br-tabs', body).innerHTML = tabs.map((x, i) => `<div class="br-tab ${i === cur ? 'on' : ''}" data-tab="${i}">
+        <span class="br-tt">${esc(brTitle(x.url))}</span><button class="br-x" data-close="${i}" title="탭 닫기">${brIc('close', 12)}</button></div>`).join('');
+      $('#br-url', body).value = brShow(t.url);
+      $('#br-view', body).innerHTML = brPage(t.url, t);
+      body.querySelector('[data-b=back]').disabled = t.idx <= 0;
+      body.querySelector('[data-b=fwd]').disabled = t.idx >= t.hist.length - 1;
+      const starBtn = body.querySelector('[data-b=star]');
+      const isFav = fav.includes(t.url);
+      starBtn.innerHTML = brIc(isFav ? 'starOn' : 'star');
+      starBtn.classList.toggle('on', isFav);
+    }
+    function go(url, push = true) {
+      const t = tab();
+      if (push) {
+        t.hist = t.hist.slice(0, t.idx + 1);
+        t.hist.push(url);
+        t.idx = t.hist.length - 1;
+      }
+      t.url = url;
+      draw();
+    }
+
+    body.addEventListener('click', e => {
+      const tabEl = e.target.closest('[data-tab]');
+      const closeEl = e.target.closest('[data-close]');
+      if (closeEl) {
+        e.stopPropagation();
+        const i = Number(closeEl.dataset.close);
+        tabs.splice(i, 1);
+        if (!tabs.length) tabs.push({ url: 'practice.home', hist: ['practice.home'], idx: 0 });
+        cur = Math.min(cur, tabs.length - 1);
+        return draw();
+      }
+      if (tabEl) { cur = Number(tabEl.dataset.tab); return draw(); }
+      const b = e.target.closest('[data-b]');
+      if (b) {
+        const t = tab();
+        const k = b.dataset.b;
+        if (k === 'newtab') { tabs.push({ url: 'practice.home', hist: ['practice.home'], idx: 0 }); cur = tabs.length - 1; return draw(); }
+        if (k === 'back' && t.idx > 0) { t.idx--; t.url = t.hist[t.idx]; return draw(); }
+        if (k === 'fwd' && t.idx < t.hist.length - 1) { t.idx++; t.url = t.hist[t.idx]; return draw(); }
+        if (k === 'reload') return draw();
+        if (k === 'home') return go('practice.home');
+        if (k === 'star') {
+          const fav = store.get('fav', []);
+          const next = fav.includes(t.url) ? fav.filter(x => x !== t.url) : [...fav, t.url];
+          store.set('fav', next);
+          return draw();
+        }
+        return;
+      }
+      const g = e.target.closest('[data-go]');
+      if (g) go(g.dataset.go);
+    });
+    body.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      if (e.target.id === 'br-url') go(brNormalize(e.target.value));
+      if (e.target.id === 'br-q') go(brNormalize(e.target.value));
+    });
+    draw();
   }
 
   /* ---------- 시작 ---------- */
