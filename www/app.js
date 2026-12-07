@@ -35,7 +35,28 @@
   /* ---------- 데이터 ---------- */
   const ACCENTS = ['#0067c0', '#8764b8', '#e3008c', '#ca5010', '#107c10', '#008272'];
   const WALLS = { blue: '파랑', purple: '보라', green: '초록' };
-  const ICON_OF = { txt: '📄', img: '🖼️', folder: '📁', link: '🔗' };
+  // Windows 11 풍 선 아이콘 (SVG)
+  const svg = (body, c) => `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  const SVG_ICON = {
+    memo: svg('<rect x="4.5" y="3" width="15" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', '#0078d4'),
+    calc: svg('<rect x="5" y="3" width="14" height="18" rx="2.2"/><rect x="8" y="6" width="8" height="3" rx=".6"/><path d="M9 13.5h.01M12 13.5h.01M15 13.5h.01M9 17.5h.01M12 17.5h.01M15 17.5h.01" stroke-width="2.6"/>', '#107c10'),
+    paint: svg('<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.4-1.3-.2-.4-.3-.8-.3-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="10" r="1.1"/><circle cx="11" cy="7.2" r="1.1"/><circle cx="15.5" cy="8" r="1.1"/>', '#e3008c'),
+    files: svg('<path d="M3 7a2 2 0 0 1 2-2h4.2l2 2.2H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#ffd66b" stroke="#d89b00"/>', '#d89b00'),
+    settings: svg('<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>', '#5d5d5d'),
+    clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', '#0078d4'),
+    trash: svg('<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5"/>', '#5d6d7e'),
+    info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.8" r=".7" fill="currentColor"/>', '#0078d4'),
+    txt: svg('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 15h6M9 18h4"/>', '#0078d4'),
+    img: svg('<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9" r="1.6"/><path d="M4 17l5-4.5 3.5 3 2.5-2 5 4"/>', '#107c10'),
+    link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', '#0078d4'),
+  };
+  const CAP = {
+    min: '<svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor"/></svg>',
+    max: '<svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg>',
+    restore: '<svg viewBox="0 0 10 10"><path d="M2.5 .5h7v7M.5 2.5h7v7h-7z" fill="none" stroke="currentColor"/></svg>',
+    close: '<svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg>',
+  };
+  const ICON_OF = { txt: SVG_ICON.txt, img: SVG_ICON.img, folder: SVG_ICON.files, link: SVG_ICON.link };
   const DEFAULT_FS = {
     '바탕 화면': [
       { n: '메모장 바로가기', t: 'link', app: 'memo' },
@@ -58,14 +79,14 @@
 
   /* ---------- 앱 목록 ---------- */
   const APPS = {
-    memo: { name: '메모장', icon: '📝', w: 620, h: 440, open: openMemo },
-    calc: { name: '계산기', icon: '🧮', w: 340, h: 500, open: openCalc },
-    paint: { name: '그림판', icon: '🎨', w: 720, h: 560, open: openPaint },
-    files: { name: '파일 탐색기', icon: '📁', w: 800, h: 520, open: openFiles },
-    settings: { name: '설정', icon: '⚙️', w: 660, h: 480, open: openSettings },
-    clock: { name: '시계', icon: '🕒', w: 420, h: 330, open: openClock },
-    trash: { name: '휴지통', icon: '🗑️', w: 560, h: 400, open: openTrash },
-    info: { name: '이 화면 정보', icon: 'ℹ️', w: 460, h: 300, open: openInfo },
+    memo: { name: '메모장', icon: SVG_ICON.memo, w: 620, h: 440, open: openMemo },
+    calc: { name: '계산기', icon: SVG_ICON.calc, w: 340, h: 500, open: openCalc },
+    paint: { name: '그림판', icon: SVG_ICON.paint, w: 720, h: 560, open: openPaint },
+    files: { name: '파일 탐색기', icon: SVG_ICON.files, w: 800, h: 520, open: openFiles },
+    settings: { name: '설정', icon: SVG_ICON.settings, w: 660, h: 480, open: openSettings },
+    clock: { name: '시계', icon: SVG_ICON.clock, w: 420, h: 330, open: openClock },
+    trash: { name: '휴지통', icon: SVG_ICON.trash, w: 560, h: 400, open: openTrash },
+    info: { name: '이 화면 정보', icon: SVG_ICON.info, w: 460, h: 300, open: openInfo },
   };
   // 사용자가 바꾸기 전의 기본 이름·아이콘
   const BASE = Object.fromEntries(Object.entries(APPS).map(([id, a]) => [id, { name: a.name, icon: a.icon }]));
@@ -96,7 +117,7 @@
 
   const SCALES = [0.8, 1, 1.25];
   const ICON_CHOICES = ['📘', '🧭', '🎵', '🧩', '🌟', '🐧', '🖊️', '🎯', '📷', '🗺️', '🏠', '🧪'];
-  const VERSION = '1.1.0';
+  const VERSION = '1.2.0';
 
   let SET = { dark: false, accent: ACCENTS[0], wall: 'blue', scale: 1, ...store.get('set', {}) };
   let recent = store.get('recent', []);
@@ -144,7 +165,7 @@
     const el = document.createElement('section');
     el.className = 'win';
     el.innerHTML = `<header class="win-bar"><span class="wi">${app.icon}</span><span class="wt">${esc(app.name)}</span>
-      <div class="ctrls"><button data-c="min" title="최소화">─</button><button data-c="max" title="최대화">☐</button><button data-c="close" class="cls" title="닫기">✕</button></div></header>
+      <div class="ctrls"><button data-c="min" title="최소화">${CAP.min}</button><button data-c="max" title="최대화">${CAP.max}</button><button data-c="close" class="cls" title="닫기">${CAP.close}</button></div></header>
       <div class="win-body"></div>`;
     layer.appendChild(el);
     const w = { id: ++seq, appId: id, el, min: false, max: false, rect: null };
@@ -234,7 +255,7 @@
     if (isSmall()) return;
     w.max = !w.max;
     w.el.classList.toggle('max', w.max);
-    $('[data-c=max]', w.el).textContent = w.max ? '❐' : '☐';
+    $('[data-c=max]', w.el).innerHTML = w.max ? CAP.restore : CAP.max;
   }
 
   function closeWin(w) {
@@ -248,7 +269,7 @@
     $('#tb-apps').innerHTML = [...wins.values()].map(w => {
       const a = APPS[w.appId];
       const cls = ['tb-btn', w.id === activeId ? 'on' : '', w.min ? '' : 'open'].join(' ');
-      return `<button class="${cls}" data-win="${w.id}" title="${esc(a.name)}">${a.icon}</button>`;
+      return `<button class="${cls}" data-win="${w.id}" title="${esc(a.name)}"><span class="ii">${a.icon}</span></button>`;
     }).join('');
   }
 
@@ -316,11 +337,11 @@
     const s = q.trim().toLowerCase();
     const list = Object.entries(APPS).filter(([, a]) => !s || a.name.toLowerCase().includes(s));
     $('#start-pinned').innerHTML = list.map(([id, a]) =>
-      `<button class="sg" data-app="${id}"><span class="sgi">${a.icon}</span><span>${esc(a.name)}</span></button>`).join('')
+      `<button class="sg" data-app="${id}"><span class="ii">${a.icon}</span><span>${esc(a.name)}</span></button>`).join('')
       || '<p class="muted pad">검색 결과가 없어요</p>';
     const rec = recent.filter(id => APPS[id]).slice(0, 5);
     $('#start-recent').innerHTML = s ? '' : (rec.length
-      ? rec.map(id => `<button class="sl" data-app="${id}"><span>${APPS[id].icon}</span><span>${esc(APPS[id].name)}</span></button>`).join('')
+      ? rec.map(id => `<button class="sl" data-app="${id}"><span class="ii">${APPS[id].icon}</span><span>${esc(APPS[id].name)}</span></button>`).join('')
       : '<p class="muted pad">아직 연 앱이 없어요</p>');
   }
 
@@ -566,7 +587,7 @@
   function openFiles(body) {
     let cur = '문서', sel = -1;
     body.innerHTML = `<div class="fx">
-      <nav class="fx-nav">${Object.keys(DEFAULT_FS).map(f => `<button class="nav" data-f="${esc(f)}">📁 ${esc(f)}</button>`).join('')}</nav>
+      <nav class="fx-nav">${Object.keys(DEFAULT_FS).map(f => `<button class="nav" data-f="${esc(f)}">${esc(f)}</button>`).join('')}</nav>
       <div class="fx-main">
         <div class="tools"><b id="fx-path"></b><span style="flex:1"></span><button class="btn" data-x="newtxt">새 텍스트 파일</button><button class="btn" data-x="newdir">새 폴더</button><button class="btn" data-x="del">휴지통으로 보내기</button></div>
         <div class="fx-list" id="fx-list"></div>
