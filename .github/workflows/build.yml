@@ -34,6 +34,12 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: 가로 화면으로 고정
+        run: |
+          M=apk/android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="sensorLandscape"/' "$M"
+          grep -q 'sensorLandscape' "$M" || { echo "::error::가로 화면 설정 실패"; exit 1; }
+
       - name: 앱 아이콘 넣기
         run: cp -r android-res/* apk/android/app/src/main/res/
 
